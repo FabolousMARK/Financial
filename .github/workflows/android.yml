@@ -49,12 +49,23 @@ jobs:
       - name: Sync Android
         run: npx cap sync android
 
-      - name: Patch Android project (version number)
+      - name: Patch Android project (permissions, version)
         run: |
           set -euo pipefail
+          MANIFEST=android/app/src/main/AndroidManifest.xml
           GRADLE=android/app/build.gradle
           [ -f "$GRADLE" ] || GRADLE=android/app/build.gradle.kts
+          [ -f "$MANIFEST" ] || { echo "::error::AndroidManifest.xml not found"; exit 1; }
           [ -f "$GRADLE" ] || { echo "::error::app build.gradle not found"; exit 1; }
+
+          # permissions needed for due-date notifications (also after a phone restart)
+          for P in POST_NOTIFICATIONS SCHEDULE_EXACT_ALARM RECEIVE_BOOT_COMPLETED; do
+            if ! grep -q "android.permission.$P" "$MANIFEST"; then
+              sed -i "s|<application|<uses-permission android:name=\"android.permission.$P\" />\n    <application|" "$MANIFEST"
+            fi
+            grep -q "android.permission.$P" "$MANIFEST" || { echo "::error::could not add $P"; exit 1; }
+          done
+
           # every build must have a higher versionCode, otherwise Android refuses to update the app
           VERSION_NAME=$(node -p "require('./package.json').version")
           if grep -qE 'versionCode[[:space:]]*=' "$GRADLE"; then EQ=" = "; else EQ=" "; fi
